@@ -1,0 +1,11 @@
+# Install PyTorch first with the CUDA 12.8 build (needed for RTX 50-series GPUs):
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+torch>=2.7
+torchvision>=0.22
+timm>=1.0
+numpy
+scipy
+pandas
+matplotlib
+scikit-learn
+tqdm
