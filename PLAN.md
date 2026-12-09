@@ -1,6 +1,6 @@
 # 项目计划
 
-> 最后更新：2026-12-07
+> 最后更新：2026-12-08
 > Presentation：2026-12-09（周三）。讲清楚项目内容、逻辑和指标，结果不要求完整。
 > 最终提交：约 1–2 周后，具体日期待定。
 
@@ -8,9 +8,29 @@
 
 检验 DeiT-Small 最后一层 [CLS] attention 能不能忠实地指出影响预测的图像区域。做法：用某种方法给 196 个 patch 排序，用训练集平均色遮住排名靠前的 patch，看原预测类别的 raw logit 掉多少。
 
-## 进度（12/7）
+## 进度（12/8）
 
-验证集（736 张图）上的核心实验全部跑完，比原计划提前：线性头、6 种排序方法、5 个指标、随机初始化实验 E1–E3、配对 bootstrap 置信区间和 Wilcoxon 检验。**测试集还没跑**，最终数字等方法定下来后只在测试集上跑一次。
+核心实验全部完成，验证集（736 张图）和测试集（3669 张图，只跑了一次）都有：线性头、6 种排序方法、5 个指标、随机初始化实验 E1–E3、配对 bootstrap 置信区间和 Wilcoxon 检验。还查清了"attention 排最前面的 patch 为什么不重要"（见下面结果 2）。
+
+## 最终结果（测试集，3669 张图）
+
+测试集结果和验证集几乎一样，下面验证集部分的结论全部成立。表在 `results/table_pretrained_test.md`，图是 `figures/*_pretrained_test.png`。
+
+| 方法 | 曲线面积 | 比随机多（配对） | 遮 5% 时比随机多 |
+|---|---|---|---|
+| Attention（最后一层） | 3.99 [3.94, 4.04] | +1.69 [1.65, 1.72] | −0.13 [−0.14, −0.11] |
+| Attention rollout | 3.89 [3.83, 3.95] | +1.59 [1.55, 1.63] | +0.08 [0.06, 0.11] |
+| Vanilla gradient | 3.37 [3.32, 3.42] | +1.07 [1.03, 1.10] | −0.03 [−0.05, −0.01] |
+| Integrated Gradients | 3.16 [3.12, 3.20] | +0.86 [0.84, 0.88] | +0.28 [0.25, 0.30] |
+| Gradient × (input − 平均色) | 2.73 [2.70, 2.77] | +0.43 [0.41, 0.45] | +0.16 [0.14, 0.18] |
+| 随机模型的 attention（E3） | 2.54 [2.50, 2.58] | +0.24 [0.22, 0.27] | −0.03 [−0.05, −0.02] |
+| 最低 attention 优先 | 2.40 [2.37, 2.43] | +0.10 [0.08, 0.12] | −0.03 [−0.04, −0.02] |
+| Random（5 个种子） | 2.30 [2.27, 2.33] | 0 | 0 |
+
+- Attention 遮 10% 时和随机一样（−0.02 [−0.04, 0.00]），15% 时才领先（+0.21）。
+- 背景和高范数 token：attention 前 10 名只有 32% 是宠物（平均每个 patch 60%）；每张图约 4 个范数超过中位数 2 倍的 token，拿走 31% 的 attention（`results/top_patches_pretrained_test.csv`）。
+- E1：所有方法 |ρ| ≤ 0.13。E2（随机模型，测试集准确率 9.0%）：IG +1.23，Gradient × Input +0.25，attention +0.19，rollout −0.08，vanilla gradient −0.01。
+- 方法之间：attention 和 IG 的 ρ 只有 0.05。
 
 ## 初步结果（验证集）
 
@@ -35,7 +55,12 @@
 - 只遮 5%（10 个 patch）时，按 attention 遮比随机遮**少**掉 0.13 [0.11, 0.16] 个 logit；遮 10% 时和随机一样（+0.02 [−0.02, +0.07]）；遮到 15% 以后 attention 才开始领先。
 - 小比例时最好的是 IG（5% 时比随机多掉 0.30 [0.25, 0.35]）和 Gradient × Input（+0.19 [0.15, 0.24]）。
 - 反过来看：只留下 attention 最高的 10% 时，logit 比只留随机 10% 多掉 1.01 [0.88, 1.14]。
-- 猜测：最后一层 attention 最高的几个 patch 可能落在背景上，类似 Darcet et al. (2024) 说的"寄存器式"高范数 token。可以用 trimap（前景占比）和 token 范数来检验。
+- **原因（12/8 查过，`src/top_patches.py`，`results/top_patches_pretrained_val.csv`）：attention 最高的几个 patch 大多落在背景上，而且是高范数 token。**
+  - 用数据集自带的 trimap 算每个 patch 里宠物的占比。attention 最高的 10 个 patch 只有 31% [30%, 33%] 是宠物，而平均每个 patch 有 58%。attention 第一名的 patch 只有 23% 是宠物。
+  - 其他方法的前 10 名都偏向宠物：rollout 68%，IG 66%，Gradient × Input 64%。这也说明 trimap 和 patch 是对齐的。
+  - 看进入最后一层的 patch token 的范数：attention 前 10 名在各自图里的范数排名平均是 0.96（1 = 最高）。每张图大约有 4 个 token 的范数超过中位数的 2 倍，它们 78% 是背景，却拿走了 31% 的 [CLS] → patch attention。64% 的图里，attention 第一名就是范数最大的那个 token。
+  - 这和 Darcet et al. (2024) 说的"寄存器式" token 一致：模型把全局信息存在没什么内容的背景 patch 上，所以 attention 指向那里，但遮掉它们影响不大。遮到 25% 时 attention 选的 patch 又回到 62% 是宠物，所以整条曲线上 attention 还是最强。
+  - 下一步可以做：从 attention 排序里去掉高范数 token 再测一次。
 
 **3. 各方法给出的排序几乎互不相关。** Attention 和 IG 的 Spearman ρ 只有 0.04。Attention 和 rollout 是 0.33，和 vanilla gradient 是 0.36。IG 和 Gradient × Input 是 0.44。
 
@@ -55,9 +80,9 @@
 |---|---|---|
 | 12/6（日）晚 | 建仓库；补装 timm；下载数据集 | ✅ |
 | 12/7（一） | 数据划分、平均色、线性头；全部排序方法；验证集上的 deletion 曲线；E1–E3；配对统计 | ✅ 提前完成 |
-| 12/8（二） | 做 slides（提纲见 [docs/presentation_outline.md](docs/presentation_outline.md)）；有余力就做 trimap / token 范数检查，解释结果 2 | |
-| 12/9（三） | Presentation | |
-| 12/10–12/12 | 测试集正式运行（训练模型、随机模型、E3，约 1 小时 GPU）；trimap 前景分析；逐层 attention | |
+| 12/8（二） | 修代码审查发现的问题；trimap / token 范数检查（解释了结果 2）；提纲压缩成 4 分钟 5 页；测试集正式运行 | ✅ |
+| 12/9（三） | Presentation（4 分钟，第 16 个，3:59–4:03） | |
+| 12/10–12/12 | 去掉高范数 token 后重测 attention；逐层 attention | |
 | 12/13–12/15 | 报告初稿 | |
 | 12/16 至截止 | 修改报告、补图、留缓冲 | |
 
@@ -70,7 +95,7 @@
 - 随机初始化：E1 比较排序相似度；E2 在随机模型上重跑遮挡实验；E3 用随机模型的 attention 排序去遮挡训练好的模型
 
 **时间允许再做**
-- trimap 前景分析、token 范数（解释结果 2）
+- 去掉高范数 token 后的 attention 排序（trimap 和 token 范数分析 12/8 已做）
 - 逐层 / 逐头 attention（`--methods attention_l0,...,attention_l11` 已经支持）
 - Chefer et al. 2021、逐层随机化（E4）、换一种遮挡方式（如模糊）做稳健性检验
 

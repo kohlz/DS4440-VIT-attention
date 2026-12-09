@@ -1,106 +1,59 @@
-# Presentation outline (2026-12-09)
+# Presentation outline (2026-12-09, 4 minutes)
 
-进度汇报：讲清楚问题、逻辑和指标。验证集上的初步结果已经有了（第 9、10 页）。先按 5–8 分钟准备，知道时长后再删减。
-幻灯片文字用英文，"讲解"是给你自己看的要点。
+第 16 个上台，3:59–4:03，下一位紧接着上，算上换人实际只有 3 分半左右。5 页，每页 40–50 秒。
+幻灯片文字用英文，"讲解"是给你自己看的要点。数字来自测试集（3669 张图，只跑了一次）；验证集上的结果几乎一样。
+11 页的完整版在 git 历史里（commit 5d34e6c），写报告时可以用。
 
-## 1. Title
+## 1. Do the patches a ViT attends to actually drive its predictions? (≈35 s)
 
-**Testing Attention in a Vision Transformer**
-Do the patches a ViT attends to actually drive its predictions?
+- Attention maps are widely shown as "where the model looks", but attention weight ≠ influence
+- Model: DeiT-Small, ImageNet-pretrained and frozen, with a linear head on Oxford-IIIT Pet (37 breeds, 92.4% test accuracy)
+- Explanation under test: last-layer [CLS] → patch attention, averaged over the 6 heads
 
-## 2. Motivation
+讲解：一句话点题，和前面几个"模型看哪里"的项目区分开：我们不画热力图，而是检验热力图能不能信。
 
-- Attention maps are widely shown as "where the model looks"
-- But attention weight ≠ influence: the output also depends on value vectors, residual connections, and the other layers
-- Looking plausible ≠ being faithful to the model
-- Question: if we cover the patches that attention marks as important, does the prediction change more than when we cover other patches?
+## 2. The masking test (≈50 s)
 
-讲解：这页的核心是把"attention 图看起来合理"和"attention 真的反映模型依赖什么"区分开。
+Figure: a flow diagram (image → rank 196 patches → cover top k% with the mean colour → same model again → drop in logit)
 
-## 3. Setup
+- Cover the top-ranked k% of patches with the training-set mean colour, k = 0–100%
+- Metric: drop in the raw logit of the predicted class. Probabilities saturate (a logit drop of 2.3 can move p only from 0.999 to 0.99)
+- Rankings compared: attention, attention rollout, three gradient methods (vanilla gradient, Gradient × Input, Integrated Gradients), random
+- A faithful ranking should hurt the prediction most
 
-- DeiT-Small, ImageNet-pretrained (12 layers × 6 heads, width 384); encoder frozen, new linear head 384 → 37
-- Oxford-IIIT Pet: 37 cat and dog breeds, about 200 images each
-- 224 × 224 input → 14 × 14 = 196 patches of 16 × 16 pixels
-- Attention score of a patch = last-layer [CLS] → patch attention, averaged over the 6 heads
+讲解：强调控制变量，各条件唯一的区别是"选哪些 patch"。raw logit 的理由一句话带过，用 0.999 → 0.99 的例子。
 
-## 4. Core logic: the masking stress test
+## 3. Result: attention wins overall, but its top patches don't matter (≈55 s)
 
-Image → score all 196 patches → cover the top k% with the training-set mean color → run the same model again → measure how much the output changes
+Figure: `figures/methods_pretrained_test.png` (or the area plot `figures/area_pretrained_test.png`)
 
-- A faithful ranking should hurt the prediction the most when its top patches are covered
-- Fair comparison: every method covers the same number of patches with the same color; the ranking is computed once on the original image; the model never changes
+- Over the whole curve, covering by attention hurts the most: +1.69 logit over random (95% CI [1.65, 1.72]), ahead of all gradient methods
+- But covering the 10 most-attended patches (5%) hurts *less* than covering 10 random ones (−0.13 [−0.14, −0.11]). Attention only pulls ahead after about 15%
+- At small budgets Integrated Gradients and Gradient × Input are best (+0.28 and +0.16 over random at 5%)
 
-讲解：这是整个项目的核心逻辑，建议配一张流程图。强调控制变量：各条件之间唯一的区别是"选哪些 patch"。
+讲解：这是全场最重要的一页。先说"整体最强"，再转折"但最前面的那几个没用"，引出下一页的原因。
 
-## 5. Rankings compared
+## 4. Why: the top-attended patches are background "register" tokens (≈45 s)
 
-- Attention (most-attended first)
-- Attention rollout (Abnar & Zuidema, 2020): attention multiplied through all 12 layers
-- Controls: low-attention (least-attended first) and random (5 seeds)
-- Gradient-based, the stronger competitors:
-  - Vanilla Gradient: how sensitive the logit is to each patch
-  - Gradient × (Input − mean color): first-order estimate of the logit drop if that patch is covered
-  - Integrated Gradients with the mean-color image as baseline
+- The 10 most-attended patches are only 32% pet, against 60% for an average patch (pet masks from the dataset's trimaps)
+- They are the highest-norm tokens: about 4 tokens per image have more than twice the median norm, they are mostly background, and they take 31% of the [CLS] attention
+- This matches the "register" tokens of Darcet et al. (2024): the model stores global information in uninformative background patches, so attention points there even though covering them changes little
 
-讲解：随机太容易赢，梯度方法才是真正的对手。Gradient × (Input − mean color) 正好近似"遮掉这个 patch 后 logit 会降多少"，和我们的遮挡操作直接对应。
+讲解：这页解释了第 3 页的转折，是这次的新发现。图可以用 `figures/examples_pretrained_test.png` 里 attention 那一列，能看到最深的蓝色块落在背景上。
 
-## 6. Metrics
+## 5. Sanity checks and next steps (≈35 s)
 
-- Primary: drop in the raw logit of the originally predicted class c, i.e. z_c(x) − z_c(x_masked)
-- Why not only accuracy? Accuracy is 0 or 1 per image, and probability saturates: if c's logit falls by 2.3 while the others stay fixed, p only moves from 0.999 to 0.99
-- Logit margin z_c − max_{j≠c} z_j: unaffected when all logits shift together; shows how close the prediction is to flipping
-- Also reported: accuracy drop / flip rate, probability drop
-- Deletion curve: effect vs. fraction covered (0–100%); its area gives one number per method
-- The same images are used for every method, so comparisons are paired; 95% bootstrap confidence intervals
+Figure: `figures/crossmodel_pretrained_test.png`
 
-讲解：这页要讲清楚为什么主指标是 raw logit，用 0.999 → 0.99 的例子最直观。
+- Adebayo et al. (2018): randomize the weights; a good explanation must change
+- Every method's ranking changes completely (|Spearman ρ| ≤ 0.13); the random model's attention, used on the trained model, adds only +0.24 over random (vs. +1.69). The effect comes from learning
+- Next: drop the register tokens from the ranking and retest; layer-wise attention; report
 
-## 7. Sanity check (Adebayo et al., 2018)
+讲解：E3 那张图最直观，红线（随机模型的 attention）贴着灰色虚线（随机），蓝线远在上面。下一步说一句就收尾。
 
-- Idea: an explanation that barely changes when the model's weights are randomized cannot be explaining what the model learned
-- E1: compare the attention maps of the trained and a randomly initialized DeiT-Small (Spearman rank correlation)
-- E2: rerun the masking test on the random model (with its own linear head; 13% validation accuracy, chance is 2.7%), so raw logits matter more than accuracy there
-- E3: use the random model's attention to choose which patches to cover on the trained model
-- Note: with a frozen encoder, last-layer attention does not depend on the classification head at all. It is the same for every class, while gradients are class-specific
+## 备用（时间不够就不讲，被问到再说）
 
-讲解：E3 的逻辑：如果随机模型的 attention 排序也能同样"伤害"训练好的模型，说明训练模型的 attention 没带来学到的信息。
-
-## 8. Hypotheses and how to read the results
-
-| If we see | It means |
-|---|---|
-| Attention > random, close to gradient methods | Last-layer attention is a reasonable importance proxy |
-| Attention > random, but well below IG / Gradient × Input | Attention is partly faithful; it misses value vectors, residual paths, and class information |
-| Attention ≈ random | The attention ranking carries no information about influence |
-| The random model's attention hurts the trained model just as much | The effect comes from image statistics, not learning |
-| The effect disappears for the random model | Attention depends on learned weights |
-
-## 9. Preliminary results: the masking test
-
-Validation set, 736 images. Figures: `figures/methods_pretrained_val.png`, `figures/area_pretrained_val.png`; examples in `figures/examples_pretrained_val.png`.
-
-- Linear probe: 92.4% test accuracy (94.6% on the validation split, which was also used to pick the epoch)
-- Over the whole curve, covering by attention hurts the most: average logit drop 3.96 vs. 2.32 for random (paired difference +1.63, 95% CI [1.56, 1.70]). Rollout 3.88, vanilla gradient 3.41, IG 3.16, Gradient × Input 2.77
-- But the very top of the attention ranking does not matter: covering the 10 most-attended patches (5%) hurts *less* than covering 10 random patches (−0.13 logit). Attention only pulls ahead after about 15%
-- At small budgets IG and Gradient × Input are best: +0.30 and +0.19 over random at 5%
-
-讲解：两个要点。整体看 attention 最强，甚至强过梯度方法；但它排在最前面的那几个 patch 并不重要，只遮前 10% 时梯度方法更好。数字以 PLAN.md 为准，测试集上的最终数字还没跑。
-
-## 10. Preliminary results: sanity checks
-
-Figures: `figures/rank_similarity_pretrained_val_vs_random_seed0_val.png`, `figures/crossmodel_pretrained_val.png`.
-
-- E1: every method's ranking changes completely when the weights are randomized (Spearman ρ between −0.11 and 0.00), so all of them pass
-- E2: on the random model, IG still finds the patches that matter (+1.23 over random); attention barely does (+0.15)
-- E3: the random model's attention, used on the trained model, adds only +0.28 over random, against +1.63 for the trained model's own attention. The effect comes from learning
-- The methods disagree with each other: rank correlation between attention and IG is 0.04
-
-讲解：E3 那张图最直观：红线（随机模型的 attention）几乎贴着灰色虚线（随机），蓝线（训练模型自己的 attention）远在上面。
-
-## 11. Next steps
-
-- Why is the top of the attention ranking unimportant? Check whether the most-attended patches lie on the background (trimap masks) or are high-norm "register" tokens (Darcet et al., 2024)
-- Layer-wise attention: which layer's attention is most faithful?
-- Final numbers on the test set, run once
-- Report
+- Logit margin and flip rate tell the same story: attention and rollout first, then the gradient methods, random last (only IG and vanilla gradient swap places under the margin)
+- On the random-init model itself (E2; 9.0% test accuracy, chance is 2.7%), Integrated Gradients still finds influential patches (+1.23 over random); attention barely does (+0.19)
+- The methods disagree with each other: rank correlation between attention and IG is 0.05
+- Single patches barely matter (32 validation images): the average drop from covering one patch is about zero (−0.06), and even an image's most influential patch moves the logit by only 0.46 (median) out of about 8.3

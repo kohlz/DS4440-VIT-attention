@@ -45,6 +45,7 @@ python -m src.run_deletion --split val --random --seed 0
 python -m src.compare_models --a pretrained_val --b random_seed0_val                    # E1: rank similarity
 python -m src.run_deletion --split val --scores-from random_seed0_val:attention         # E3: cross-model test
 python -m src.plot_results --run pretrained_val
+python -m src.top_patches --run pretrained_val       # do the top-ranked patches lie on the pet? are they high-norm tokens?
 ```
 
 Use `--split test` only for the final numbers.
@@ -63,6 +64,7 @@ Use `--split test` only for the final numbers.
 | `src/run_deletion.py` | The deletion experiment |
 | `src/plot_results.py` | Figures and a markdown results table |
 | `src/compare_models.py` | Trained vs. random-init ranking similarity (E1) |
+| `src/top_patches.py` | Where the top-ranked patches lie: share of pet (trimaps) and token norm |
 | `src/sanity_checks.py` | Pipeline checks |
 | `splits/` | The fixed train/val split |
 | `results/` | Summaries (CSV, JSON, markdown); `results/raw/` holds large per-image outputs and is not tracked |
@@ -70,10 +72,11 @@ Use `--split test` only for the final numbers.
 
 ## Status
 
-Work in progress: the core experiments are done on the validation split; the test-set runs are still to come. [PLAN.md](PLAN.md) (in Chinese) has the schedule, the experiment design and the preliminary results.
+Work in progress: the core experiments are done on both the validation and the test split; the report is still to come. [PLAN.md](PLAN.md) (in Chinese) has the schedule, the experiment design and the preliminary results.
 
 ## References
 
 - Adebayo et al. (2018). Sanity Checks for Saliency Maps. NeurIPS.
+- Darcet et al. (2024). Vision Transformers Need Registers. ICLR.
 - Touvron et al. (2021). Training data-efficient image transformers & distillation through attention. ICML.
 - Parkhi et al. (2012). Cats and Dogs. CVPR.
