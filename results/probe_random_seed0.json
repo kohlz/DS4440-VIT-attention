@@ -1,0 +1,8 @@
+{
+  "model": "random_seed0",
+  "weight_decay": 0.0,
+  "epoch": 43,
+  "epochs": 100,
+  "val_acc": 0.13043478260869565,
+  "test_acc": 0.09021531752521122
+}

@@ -1,0 +1,10 @@
+{
+  "rgb": [
+    0.4838444004257614,
+    0.4455166237956205,
+    0.3963216419008585
+  ],
+  "source": "train split after the eval transform",
+  "resize_size": 256,
+  "image_size": 224
+}

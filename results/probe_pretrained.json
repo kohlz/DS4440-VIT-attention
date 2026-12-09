@@ -1,0 +1,8 @@
+{
+  "model": "pretrained",
+  "weight_decay": 0.0,
+  "epoch": 10,
+  "epochs": 100,
+  "val_acc": 0.9456521739130435,
+  "test_acc": 0.9239574816026165
+}

@@ -25,9 +25,52 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 pip install -r requirements.txt
 ```
 
+## How to run
+
+Run every command from the repository root.
+
+```
+python -m src.data                  # download Oxford-IIIT Pet (~800 MB), fix the split, cache images
+python -m src.train_probe           # train the linear head on the frozen pretrained encoder
+python -m src.sanity_checks         # check attention shapes, patch indexing, IG completeness
+python -m src.run_deletion --split val
+python -m src.plot_results --run pretrained_val
+```
+
+Sanity check with a randomly initialised encoder:
+
+```
+python -m src.train_probe --random --seed 0
+python -m src.run_deletion --split val --random --seed 0
+python -m src.compare_models --a pretrained_val --b random_seed0_val                    # E1: rank similarity
+python -m src.run_deletion --split val --scores-from random_seed0_val:attention         # E3: cross-model test
+python -m src.plot_results --run pretrained_val
+```
+
+Use `--split test` only for the final numbers.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `src/config.py` | Paths and constants |
+| `src/data.py` | Dataset download, fixed train/val split, cached 224×224 images, mean fill colour |
+| `src/models.py` | DeiT-Small wrapper (inputs in [0, 1]), linear head loading, attention recorder |
+| `src/attribution.py` | Ranking methods: attention, rollout, vanilla gradient, Gradient × Input, Integrated Gradients, random |
+| `src/masking.py` | Covering patches with the mean colour |
+| `src/metrics.py` | Logit, margin, probability and accuracy changes; bootstrap intervals |
+| `src/train_probe.py` | Linear probe training |
+| `src/run_deletion.py` | The deletion experiment |
+| `src/plot_results.py` | Figures and a markdown results table |
+| `src/compare_models.py` | Trained vs. random-init ranking similarity (E1) |
+| `src/sanity_checks.py` | Pipeline checks |
+| `splits/` | The fixed train/val split |
+| `results/` | Summaries (CSV, JSON, markdown); `results/raw/` holds large per-image outputs and is not tracked |
+| `figures/` | Generated figures |
+
 ## Status
 
-Work in progress. [PLAN.md](PLAN.md) has the schedule and experiment design.
+Work in progress: the core experiments are done on the validation split; the test-set runs are still to come. [PLAN.md](PLAN.md) (in Chinese) has the schedule, the experiment design and the preliminary results.
 
 ## References
 
