@@ -1,0 +1,13 @@
+statistic,value
+images,3669.0
+mean single-patch drop,-0.05239017307758331
+largest single-patch drop per image (mean),0.4764476418495178
+clean logit of the predicted class (mean),8.650768280029297
+"r(score, single-patch drop): attention",-0.0005550801576931689
+"r(score, single-patch drop): vanilla gradient",-0.04802583570464522
+"r(score, single-patch drop): gradient x (input - mean)",0.002083958334099461
+"r(score, single-patch drop): integrated gradients",0.03383798524568499
+"r(gradient x input, drop), patch moved 1% to the mean colour, first 64 images",0.9619136544296664
+"size ratio |drop| / |prediction|, moved 1%",0.9997296929359436
+"r(gradient x input, drop), patch moved 100% to the mean colour, first 64 images",-0.010981383890540687
+"size ratio |drop| / |prediction|, moved 100%",1.4098906517028809

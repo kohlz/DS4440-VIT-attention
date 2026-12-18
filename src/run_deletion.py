@@ -5,6 +5,15 @@
     python -m src.run_deletion --split val --methods attention --limit 64   # quick test
     python -m src.run_deletion --split val --summary-only   # redo the CSVs from the saved logits
 
+Follow-up runs on the same images (the random orders are the same as in the main run):
+
+    # register removal: attention with the high-norm tokens covered last, and the norm ranking itself
+    python -m src.run_deletion --split test --methods attention,attention_noreg,norm --name pretrained_test_registers \
+        --scores-from pretrained_test:integrated_gradients,pretrained_test:grad_x_input
+    # attention of every block (attention_l11 is the last block, the same as attention)
+    python -m src.run_deletion --split test --name pretrained_test_layers \
+        --methods attention_l0,attention_l1,...,attention_l11
+
 Outputs are named <model>_<split>, e.g. pretrained_val. A run with --limit or a non-default --methods
 gets a suffix (pretrained_val_limit64_attention), so a quick test never overwrites a full run.
 """
@@ -43,6 +52,12 @@ def score_batch(method, model, x, target, fill, ig_steps):
         return attribution.attention_scores(model, x)
     if method.startswith("attention_l"):  # attention_l5 = block 5, counting from 0
         return attribution.attention_scores(model, x, layer=int(method[len("attention_l"):]))
+    if method == "attention_noreg":
+        return attribution.attention_without_registers(model, x)
+    if method == "norm":  # covers the high-norm tokens first
+        return attribution.token_norm_scores(model, x)
+    if method == "occlusion":
+        return attribution.occlusion_scores(model, x, target, fill)
     if method == "rollout":
         return attribution.rollout_scores(model, x)
     if method == "gradient":
@@ -72,9 +87,10 @@ def load_scores_from_runs(specs, indices):
     for spec in specs:
         other_run, method = spec.split(":")
         raw = np.load(config.RAW_DIR / f"{other_run}.npz")
-        if not np.array_equal(raw["indices"], indices):
+        # a --limit run uses the first images of the split, so it can borrow the first rows
+        if not np.array_equal(raw["indices"][:len(indices)], indices):
             raise ValueError(f"{other_run} was run on different images")
-        extra[f"{method}_from_{raw['model']}"] = torch.from_numpy(raw[f"scores_{method}"])
+        extra[f"{method}_from_{raw['model']}"] = torch.from_numpy(raw[f"scores_{method}"][:len(indices)])
     return extra
 
 

@@ -27,3 +27,8 @@ IMAGENET_STD = (0.229, 0.224, 0.225)
 # Integrated Gradients steps. On 64 val images, 128 steps ranks patches almost like 256 steps
 # (Spearman 0.99, top-25% overlap 0.96); 32 steps does not (0.95, 0.89).
 IG_STEPS = 128
+
+# A patch token counts as high-norm ("register", Darcet et al., 2024) when its norm entering the
+# last block is above this multiple of the image's median token norm. Fixed on the validation set
+# (about 4 such tokens per image) before the register-removal test was run.
+REGISTER_RATIO = 2.0

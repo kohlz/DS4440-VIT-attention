@@ -2,6 +2,7 @@
 import torch
 
 from . import config
+from .masking import cover_patches
 from .models import AttentionRecorder
 
 
@@ -20,6 +21,34 @@ def attention_scores(model, x, layer=-1):
         model(x)
     (rows,) = recorder.cls_rows.values()
     return rows[:, :, 1:].mean(dim=1)
+
+
+@torch.no_grad()
+def token_norm_scores(model, x, layer=-1):
+    """L2 norm of each patch token entering block `layer` (default: the last, whose input the
+    last-layer attention reads): (B, 196)."""
+    captured = {}
+    handle = model.backbone.blocks[layer].register_forward_pre_hook(
+        lambda module, args: captured.update(tokens=args[0]))
+    try:
+        model(x)
+    finally:
+        handle.remove()
+    return captured["tokens"][:, 1:].norm(dim=-1)
+
+
+def register_mask(norms, ratio=config.REGISTER_RATIO):
+    """True for the high-norm tokens: norm above `ratio` times the image's median token norm."""
+    return norms > ratio * norms.median(dim=1, keepdim=True).values
+
+
+@torch.no_grad()
+def attention_without_registers(model, x, ratio=config.REGISTER_RATIO):
+    """Last-layer attention with the high-norm tokens moved to the end of the ranking, so they are
+    covered last; the order within each group is unchanged. Attention is in [0, 1], so subtracting 2
+    puts every high-norm token below every other one."""
+    attention = attention_scores(model, x)
+    return torch.where(register_mask(token_norm_scores(model, x), ratio), attention - 2, attention)
 
 
 @torch.no_grad()
@@ -71,6 +100,20 @@ def integrated_gradients(model, x, target, baseline, steps=config.IG_STEPS):
 def integrated_gradients_scores(model, x, target, baseline, steps=config.IG_STEPS):
     """Integrated Gradients summed inside each patch. Signed."""
     return to_patches(integrated_gradients(model, x, target, baseline, steps)).sum(dim=-1)
+
+
+@torch.no_grad()
+def occlusion_scores(model, x, target, fill):
+    """Occlusion (Zeiler & Fergus, 2014), without gradients: the drop in the raw logit z_c when that
+    patch alone is covered with `fill`, measured with one forward pass per patch. Signed."""
+    patches = torch.arange(config.NUM_PATCHES, device=x.device).view(-1, 1)  # row j covers patch j
+    scores = torch.empty(x.shape[0], config.NUM_PATCHES, device=x.device)
+    for i in range(x.shape[0]):
+        xi = x[i:i + 1]
+        clean = model(xi)[0, target[i]]
+        covered = cover_patches(xi.expand(config.NUM_PATCHES, -1, -1, -1), patches, 1, fill)
+        scores[i] = clean - model(covered)[:, target[i]]
+    return scores
 
 
 def random_scores(n, seed):

@@ -19,7 +19,7 @@ from torchvision import transforms
 from torchvision.datasets import OxfordIIITPet
 from tqdm import tqdm
 
-from . import config
+from . import attribution, config
 from .data import load_images, to_unit
 from .metrics import bootstrap_mean_ci
 from .models import create_model
@@ -47,20 +47,10 @@ def pet_share(split, indices):
     return out
 
 
-@torch.no_grad()
 def token_norms(model, images, device, batch_size=128):
     """(N, 196): the L2 norm of each patch token entering the last block."""
-    last = model.backbone.blocks[-1]
-    norms = []
-    for start in range(0, len(images), batch_size):
-        captured = {}
-        handle = last.register_forward_pre_hook(lambda module, args: captured.update(tokens=args[0]))
-        try:
-            model(to_unit(images[start:start + batch_size], device))
-        finally:
-            handle.remove()
-        norms.append(captured["tokens"][:, 1:].norm(dim=-1).float().cpu())
-    return torch.cat(norms).numpy()
+    return torch.cat([attribution.token_norm_scores(model, to_unit(images[start:start + batch_size], device)).float().cpu()
+                      for start in range(0, len(images), batch_size)]).numpy()
 
 
 def within_image_rank(values):
@@ -95,7 +85,8 @@ def main():
 
     methods = [k[len("scores_"):] for k in raw if k.startswith("scores_")]
     orders = {m: (-raw[f"scores_{m}"]).argsort(axis=1) for m in methods}
-    orders["attention_low"] = raw["scores_attention"].argsort(axis=1)
+    if "scores_attention" in raw:
+        orders["attention_low"] = raw["scores_attention"].argsort(axis=1)
     rows = []
     for k in BUDGETS:
         mean, lo, hi = bootstrap_mean_ci(pet.mean(axis=1))
@@ -111,9 +102,10 @@ def main():
     print(f"{args.run}: share of the top-k patches that is pet, and their mean norm rank (0 lowest, 1 highest)")
     print(table.round(3).to_string(index=False))
 
-    rho = spearman_rows(raw["scores_attention"], norm)
+    if "scores_attention" in raw:
+        rho = spearman_rows(raw["scores_attention"], norm)
+        print(f"\nSpearman(attention, token norm) per image: mean {rho.mean():.3f}")
     ratio = norm.max(axis=1) / np.median(norm, axis=1)
-    print(f"\nSpearman(attention, token norm) per image: mean {rho.mean():.3f}")
     print(f"largest / median token norm per image: median {np.median(ratio):.2f}, 95th percentile "
           f"{np.percentile(ratio, 95):.2f}")
     np.savez(config.RAW_DIR / f"top_patches_{args.run}.npz", pet_share=pet, token_norm=norm)

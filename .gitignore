@@ -18,3 +18,11 @@ results/raw/
 Thumbs.db
 .vscode/
 .idea/
+
+# Submission zip
+dist/
+
+# Chinese working notes and the talk (kept locally, not submitted)
+PLAN.md
+docs/presentation_outline.md
+docs/slides/
